@@ -113,7 +113,7 @@ fun SearchLostScreen(
             Column(modifier = Modifier.fillMaxSize()) {
                 FormHeaderBanner(
                     title = "Search Lost Item",
-                    subtitle = "Upload a photo or describe your item so Gemini AI can match found reports.",
+                    subtitle = "Upload a photo or describe your item so AI can match found reports.",
                     badgeText = "3-Tier AI Match",
                     accentColor = FindItColors.RoyalBlue,
                     onBack = onBack
@@ -228,7 +228,12 @@ fun SearchLostScreen(
             }
 
             if (uiState.isSubmitting) {
-                LoadingOverlay(uiState.loadingMessage)
+                LoadingOverlay(
+                    message = uiState.loadingMessage,
+                    progress = uiState.loadingProgress,
+                    stepMessage = uiState.loadingStepMessage,
+                    accentColor = FindItColors.RoyalBlue
+                )
             }
         }
     }

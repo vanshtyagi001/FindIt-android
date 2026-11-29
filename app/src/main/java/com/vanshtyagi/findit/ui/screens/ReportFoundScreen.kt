@@ -249,7 +249,12 @@ fun ReportFoundScreen(
             }
 
             if (uiState.isSubmitting) {
-                LoadingOverlay(uiState.loadingMessage)
+                LoadingOverlay(
+                    message = uiState.loadingMessage,
+                    progress = uiState.loadingProgress,
+                    stepMessage = uiState.loadingStepMessage,
+                    accentColor = FindItColors.Terracotta
+                )
             }
         }
     }
