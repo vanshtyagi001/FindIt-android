@@ -9,13 +9,13 @@ import androidx.compose.ui.graphics.Color
 
 object FindItColors {
     val DeepNavy = Color(0xFF132247)
-    val RoyalBlue = Color(0xFF3B82F6)
-    val Terracotta = Color(0xFFD95338)
+    val RoyalBlue = Color(0xFF2563EB)
+    val Terracotta = Color(0xFFC2410C)
     val OffWhite = Color(0xFFF8F9FA)
-    val FoundBg = Color(0xFFDCFCE7)
-    val FoundText = Color(0xFF15803D)
-    val LostBg = Color(0xFFFEE2E2)
-    val LostText = Color(0xFFB91C1C)
+    val FoundBg = Color(0xFFECFDF5)
+    val FoundText = Color(0xFF047857)
+    val LostBg = Color(0xFFFFF7ED)
+    val LostText = Color(0xFFC2410C)
     val RequiredRed = Color(0xFFEF4444)
 }
 

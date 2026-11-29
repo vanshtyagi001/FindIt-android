@@ -719,8 +719,8 @@ private fun ItemDetailSheetContent(
     val context = LocalContext.current
     val fullImageUrl = item.imageUrl?.takeIf { it.isNotBlank() }
     val isLost = item.status.equals("lost", ignoreCase = true)
-    val ctaColor = if (isLost) FindItColors.RoyalBlue else FindItColors.Terracotta
-    val softAccentBg = if (isLost) Color(0xFFEFF6FF) else Color(0xFFFFF3EE)
+    val ctaColor = if (isLost) FindItColors.Terracotta else FindItColors.FoundText
+    val softAccentBg = if (isLost) FindItColors.LostBg else FindItColors.FoundBg
 
     var showFullImage by remember { mutableStateOf(false) }
     var isDescExpanded by remember { mutableStateOf(false) }
