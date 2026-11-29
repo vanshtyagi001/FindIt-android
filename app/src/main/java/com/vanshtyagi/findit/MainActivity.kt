@@ -69,9 +69,12 @@ import com.vanshtyagi.findit.data.remote.ItemDto
 import com.vanshtyagi.findit.ui.screens.AdminScreen
 import com.vanshtyagi.findit.ui.screens.AuthScreen
 import com.vanshtyagi.findit.ui.screens.BrowseItemsScreen
+import com.vanshtyagi.findit.ui.screens.FindItBottomBar
 import com.vanshtyagi.findit.ui.screens.HomeScreen
 import com.vanshtyagi.findit.ui.screens.ItemDetailBottomSheet
+import com.vanshtyagi.findit.ui.screens.MyItemsScreen
 import com.vanshtyagi.findit.ui.screens.NotificationsScreen
+import com.vanshtyagi.findit.ui.screens.QuickActionBottomSheet
 import com.vanshtyagi.findit.ui.screens.ReportFoundScreen
 import com.vanshtyagi.findit.ui.screens.ResultsScreen
 import com.vanshtyagi.findit.ui.screens.SearchLostScreen
@@ -156,6 +159,30 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
         }
     }
 
+    fun navigateToBottomTab(route: String) {
+        if (route == Routes.HOME) {
+            navController.popBackStack(Routes.HOME, inclusive = false)
+        } else {
+            navController.navigate(route) {
+                popUpTo(Routes.HOME) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
+    fun navigateWithSignInGate(targetRoute: String, toastText: String) {
+        viewModel.clearMessages()
+        val state = viewModel.uiState.value
+        if (state.currentUser == null || state.userToken == null) {
+            pendingRouteAfterAuth = targetRoute
+            Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
+            navController.navigate(Routes.AUTH)
+        } else {
+            navController.navigate(targetRoute)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -207,6 +234,12 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
                     viewModel.clearMessages()
                     navController.navigate(Routes.BROWSE_ITEMS)
                 },
+                onNavigateDemoResults = {
+                    viewModel.clearMessages()
+                    viewModel.loadMockSearchResults {
+                        navController.navigate(Routes.RESULTS)
+                    }
+                },
                 onNavigateNotifications = {
                     viewModel.clearMessages()
                     navController.navigate(Routes.NOTIFICATIONS)
@@ -225,7 +258,8 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
                 onNavigateMessages = {
                     navController.navigate(Routes.MESSAGES)
                 },
-                onRefresh = { viewModel.warmUpAndLoad() }
+                onRefresh = { viewModel.warmUpAndLoad() },
+                onDismissReportSuccess = { viewModel.clearMessages() }
             )
         }
 
@@ -375,10 +409,17 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
             popEnterTransition = { tabEnter },
             popExitTransition = { tabExit }
         ) {
-            PlaceholderTabScreen(
-                title = "My Items",
-                description = "Your submitted lost and found reports will appear here once user accounts are enabled.",
-                onBack = { navController.popBackStack() }
+            val uiState by viewModel.uiState.collectAsState()
+            MyItemsScreen(
+                uiState = uiState,
+                onBack = { navController.popBackStack() },
+                onRefresh = { viewModel.loadMyItems() },
+                onSignInClick = { navController.navigate(Routes.AUTH) },
+                onHome = { navigateToBottomTab(Routes.HOME) },
+                onExplore = { navController.navigate(Routes.BROWSE_ITEMS) },
+                onLostClick = { navigateWithSignInGate(Routes.SEARCH_LOST, "Please sign in to report a lost item") },
+                onFoundClick = { navigateWithSignInGate(Routes.REPORT_FOUND, "Please sign in to report an item") },
+                onMessages = { navigateToBottomTab(Routes.MESSAGES) }
             )
         }
 
@@ -392,7 +433,14 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
             PlaceholderTabScreen(
                 title = "Messages",
                 description = "In-app finder/owner chat threads will appear here. For now, use the Contact button on any match card.",
-                onBack = { navController.popBackStack() }
+                selectedTab = "messages",
+                onBack = { navController.popBackStack() },
+                onHome = { navigateToBottomTab(Routes.HOME) },
+                onExplore = { navController.navigate(Routes.BROWSE_ITEMS) },
+                onLostClick = { navigateWithSignInGate(Routes.SEARCH_LOST, "Please sign in to report a lost item") },
+                onFoundClick = { navigateWithSignInGate(Routes.REPORT_FOUND, "Please sign in to report an item") },
+                onMyItems = { navigateToBottomTab(Routes.MY_ITEMS) },
+                onMessages = {}
             )
         }
     }
@@ -575,8 +623,17 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
 private fun PlaceholderTabScreen(
     title: String,
     description: String,
-    onBack: () -> Unit
+    selectedTab: String,
+    onBack: () -> Unit,
+    onHome: () -> Unit,
+    onExplore: () -> Unit,
+    onLostClick: () -> Unit,
+    onFoundClick: () -> Unit,
+    onMyItems: () -> Unit,
+    onMessages: () -> Unit
 ) {
+    var showQuickActionSheet by remember { mutableStateOf(false) }
+
     Scaffold(
         containerColor = FindItColors.OffWhite,
         topBar = {
@@ -592,6 +649,16 @@ private fun PlaceholderTabScreen(
                     titleContentColor = Color.White,
                     navigationIconContentColor = Color.White
                 )
+            )
+        },
+        bottomBar = {
+            FindItBottomBar(
+                selectedTab = selectedTab,
+                onHome = onHome,
+                onExplore = onExplore,
+                onFabClick = { showQuickActionSheet = true },
+                onMyItems = onMyItems,
+                onMessages = onMessages
             )
         }
     ) { padding ->
@@ -613,9 +680,23 @@ private fun PlaceholderTabScreen(
                 text = description,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFF64748B),
+                textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp)
             )
         }
+    }
 
+    if (showQuickActionSheet) {
+        QuickActionBottomSheet(
+            onDismiss = { showQuickActionSheet = false },
+            onLostClick = {
+                showQuickActionSheet = false
+                onLostClick()
+            },
+            onFoundClick = {
+                showQuickActionSheet = false
+                onFoundClick()
+            }
+        )
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PanTool
@@ -65,10 +67,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -150,12 +154,20 @@ fun HomeScreen(
     onNavigateReportFound: () -> Unit,
     onNavigateSearchLost: () -> Unit,
     onNavigateBrowseAll: () -> Unit,
+    onNavigateDemoResults: () -> Unit,
     onNavigateNotifications: () -> Unit,
     onNavigateAdmin: () -> Unit,
     onNavigateMyItems: () -> Unit,
     onNavigateMessages: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onDismissReportSuccess: () -> Unit = {}
 ) {
+    LaunchedEffect(uiState.reportSuccessMessage) {
+        if (uiState.reportSuccessMessage != null) {
+            delay(5000L)
+            onDismissReportSuccess()
+        }
+    }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<QuickCategory?>(null) }
     var showQuickActionSheet by remember { mutableStateOf(false) }
@@ -183,7 +195,7 @@ fun HomeScreen(
         bottomBar = {
             FindItBottomBar(
                 onHome = onRefresh,
-                onReport = onNavigateReportFound,
+                onExplore = onNavigateBrowseAll,
                 onFabClick = { showQuickActionSheet = true },
                 onMyItems = onNavigateMyItems,
                 onMessages = onNavigateMessages
@@ -229,13 +241,37 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                     ) {
-                        Text(
-                            text = msg,
-                            modifier = Modifier.padding(12.dp),
-                            color = FindItColors.FoundText,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = FindItColors.FoundText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = msg,
+                                modifier = Modifier.weight(1f),
+                                color = FindItColors.FoundText,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss message",
+                                tint = FindItColors.FoundText,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onDismissReportSuccess)
+                            )
+                        }
                     }
                 }
             }
@@ -316,6 +352,13 @@ fun HomeScreen(
                             )
                         }
                         Text(
+                            text = "Demo Results",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = FindItColors.Terracotta,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable(onClick = onNavigateDemoResults)
+                        )
+                        Text(
                             text = "See All",
                             style = MaterialTheme.typography.labelMedium,
                             color = FindItColors.RoyalBlue,
@@ -389,64 +432,17 @@ fun HomeScreen(
     }
 
     if (showQuickActionSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showQuickActionSheet = false },
-            containerColor = Color.White,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            contentWindowInsets = { WindowInsets.navigationBars },
-            dragHandle = {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 10.dp, bottom = 2.dp)
-                        .width(38.dp)
-                        .height(4.dp)
-                        .background(Color(0xFFCBD5E1), CircleShape)
-                )
+        QuickActionBottomSheet(
+            onDismiss = { showQuickActionSheet = false },
+            onLostClick = {
+                showQuickActionSheet = false
+                onNavigateSearchLost()
+            },
+            onFoundClick = {
+                showQuickActionSheet = false
+                onNavigateReportFound()
             }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column {
-                    Text(
-                        text = "Quick Action",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = FindItColors.DeepNavy
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Select an option to continue",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF64748B)
-                    )
-                }
-
-                ActionSheetButton(
-                    title = "I Lost Something",
-                    subtitle = "Search found items using Gemini AI matching",
-                    accentColor = FindItColors.RoyalBlue,
-                    icon = Icons.Default.Search,
-                    onClick = {
-                        showQuickActionSheet = false
-                        onNavigateSearchLost()
-                    }
-                )
-                ActionSheetButton(
-                    title = "I Found Something",
-                    subtitle = "Upload a photo so the owner can find it",
-                    accentColor = FindItColors.Terracotta,
-                    icon = Icons.Outlined.PanTool,
-                    onClick = {
-                        showQuickActionSheet = false
-                        onNavigateReportFound()
-                    }
-                )
-            }
-        }
+        )
     }
 
     selectedActivityItem?.let { item ->
@@ -454,6 +450,67 @@ fun HomeScreen(
             item = item,
             onDismiss = { selectedActivityItem = null }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun QuickActionBottomSheet(
+    onDismiss: () -> Unit,
+    onLostClick: () -> Unit,
+    onFoundClick: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        contentWindowInsets = { WindowInsets.navigationBars },
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 2.dp)
+                    .width(38.dp)
+                    .height(4.dp)
+                    .background(Color(0xFFCBD5E1), CircleShape)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column {
+                Text(
+                    text = "Quick Action",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = FindItColors.DeepNavy
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Select an option to continue",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF64748B)
+                )
+            }
+
+            ActionSheetButton(
+                title = "I Lost Something",
+                subtitle = "Search found items using AI matching",
+                accentColor = FindItColors.RoyalBlue,
+                icon = Icons.Default.Search,
+                onClick = onLostClick
+            )
+            ActionSheetButton(
+                title = "I Found Something",
+                subtitle = "Upload a photo so the owner can find it",
+                accentColor = FindItColors.Terracotta,
+                icon = Icons.Outlined.PanTool,
+                onClick = onFoundClick
+            )
+        }
     }
 }
 
@@ -867,9 +924,10 @@ private fun RecentActivityCard(
 }
 
 @Composable
-private fun FindItBottomBar(
+internal fun FindItBottomBar(
+    selectedTab: String = "home",
     onHome: () -> Unit,
-    onReport: () -> Unit,
+    onExplore: () -> Unit,
     onFabClick: () -> Unit,
     onMyItems: () -> Unit,
     onMessages: () -> Unit
@@ -888,35 +946,38 @@ private fun FindItBottomBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .height(64.dp)
-                    .padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceAround,
+                    .height(54.dp)
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BottomNavItem(
                     label = "Home",
                     icon = Icons.Default.Home,
-                    selected = true,
-                    onClick = onHome
+                    selected = selectedTab == "home",
+                    onClick = onHome,
+                    modifier = Modifier.weight(1f)
                 )
                 BottomNavItem(
-                    label = "Report",
-                    icon = Icons.Outlined.Description,
-                    selected = false,
-                    onClick = onReport
+                    label = "Explore",
+                    icon = Icons.Outlined.Explore,
+                    selected = selectedTab == "explore",
+                    onClick = onExplore,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.width(56.dp))
+                Spacer(modifier = Modifier.weight(1f))
                 BottomNavItem(
                     label = "My Items",
                     icon = Icons.Outlined.ShoppingBag,
-                    selected = false,
-                    onClick = onMyItems
+                    selected = selectedTab == "my_items",
+                    onClick = onMyItems,
+                    modifier = Modifier.weight(1f)
                 )
                 BottomNavItem(
                     label = "Messages",
                     icon = Icons.Outlined.ChatBubbleOutline,
-                    selected = false,
-                    onClick = onMessages
+                    selected = selectedTab == "messages",
+                    onClick = onMessages,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -926,13 +987,13 @@ private fun FindItBottomBar(
             shape = CircleShape,
             containerColor = FindItColors.DeepNavy,
             contentColor = Color.White,
-            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
             modifier = Modifier
-                .size(56.dp)
+                .size(52.dp)
                 .align(Alignment.TopCenter)
-                .offset(y = (-24).dp)
+                .offset(y = (-12).dp)
         ) {
-            Icon(Icons.Default.Add, contentDescription = "Quick Action", modifier = Modifier.size(28.dp))
+            Icon(Icons.Default.Add, contentDescription = "Quick Action", modifier = Modifier.size(26.dp))
         }
     }
 }
@@ -942,15 +1003,17 @@ private fun BottomNavItem(
     label: String,
     icon: ImageVector,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val tint = if (selected) FindItColors.DeepNavy else Color(0xFF64748B)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(vertical = 4.dp)
     ) {
         Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.height(2.dp))
@@ -958,7 +1021,8 @@ private fun BottomNavItem(
             text = label,
             fontSize = 11.sp,
             color = tint,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1
         )
     }
 }
