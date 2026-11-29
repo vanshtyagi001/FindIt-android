@@ -153,6 +153,10 @@ class FindItRepository(
         api.markAllNotificationsRead("Bearer $token")
     }
 
+    suspend fun getMyItems(token: String, status: String? = null): Result<ItemsListResponse> = safeCall {
+        api.getMyItems("Bearer $token", status)
+    }
+
     private suspend fun <T> safeCall(block: suspend () -> Response<T>): Result<T> {
         return try {
             val response = block()

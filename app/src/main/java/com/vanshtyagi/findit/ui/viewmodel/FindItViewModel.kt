@@ -16,6 +16,7 @@ import com.vanshtyagi.findit.BuildConfig
 import com.vanshtyagi.findit.data.local.LocalCacheManager
 import com.vanshtyagi.findit.data.remote.ItemDto
 import com.vanshtyagi.findit.data.remote.MatchResultDto
+import com.vanshtyagi.findit.data.remote.MatchScoresDto
 import com.vanshtyagi.findit.data.remote.NotificationDto
 import com.vanshtyagi.findit.data.remote.SearchLostResponse
 import com.vanshtyagi.findit.data.remote.UserDto
@@ -40,11 +41,15 @@ data class FindItUiState(
     val recentFoundItems: List<ItemDto> = emptyList(),
     val allItems: List<ItemDto> = emptyList(),
     val allItemsTotal: Int = 0,
+    val myItems: List<ItemDto> = emptyList(),
     val isLoadingItems: Boolean = false,
     val isLoadingAllItems: Boolean = false,
+    val isLoadingMyItems: Boolean = false,
     val isSyncing: Boolean = false,
     val isSubmitting: Boolean = false,
     val loadingMessage: String = "",
+    val loadingProgress: Float? = null,
+    val loadingStepMessage: String? = null,
     val reportSuccessMessage: String? = null,
     val searchResponse: SearchLostResponse? = null,
     val errorMessage: String? = null,
@@ -150,7 +155,7 @@ class FindItViewModel(
                     isSyncing = hasCached
                 )
             }
-            repository.listItems(status = "found", limit = 25)
+            repository.listItems(status = null, limit = 25)
                 .onSuccess { resp ->
                     _uiState.update {
                         it.copy(
@@ -207,6 +212,19 @@ class FindItViewModel(
         }
     }
 
+    private fun launchStagedProgress(stages: List<Pair<Long, Pair<Float, String>>>) =
+        viewModelScope.launch {
+            for ((delayMs, stage) in stages) {
+                if (delayMs > 0L) delay(delayMs)
+                _uiState.update {
+                    it.copy(
+                        loadingProgress = stage.first,
+                        loadingStepMessage = stage.second
+                    )
+                }
+            }
+        }
+
     fun reportFound(
         context: Context,
         imageUri: Uri,
@@ -222,16 +240,27 @@ class FindItViewModel(
             _uiState.update {
                 it.copy(
                     isSubmitting = true,
-                    loadingMessage = "Uploading photo & generating Gemini AI description...",
+                    loadingMessage = "Submitting Found Item",
+                    loadingProgress = 0.08f,
+                    loadingStepMessage = "Preparing & optimizing photo...",
                     errorMessage = null,
                     reportSuccessMessage = null
                 )
             }
             var tempFile: File? = null
+            var progressJob: kotlinx.coroutines.Job? = null
             try {
                 tempFile = withContext(Dispatchers.IO) {
                     ImageUtils.prepareImageForUpload(context, imageUri)
                 }
+                progressJob = launchStagedProgress(
+                    listOf(
+                        0L to (0.22f to "Uploading photo to secure storage..."),
+                        1100L to (0.48f to "Generating AI visual description..."),
+                        1600L to (0.74f to "Checking against reported lost items..."),
+                        2000L to (0.90f to "Finalizing & saving report...")
+                    )
+                )
                 repository.reportFound(
                     token = _uiState.value.userToken,
                     imageFile = tempFile,
@@ -242,9 +271,19 @@ class FindItViewModel(
                     brand = brand,
                     description = description
                 ).onSuccess { resp ->
+                    progressJob.cancel()
+                    _uiState.update {
+                        it.copy(
+                            loadingProgress = 1.0f,
+                            loadingStepMessage = "Report saved!"
+                        )
+                    }
+                    delay(180L)
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
+                            loadingProgress = null,
+                            loadingStepMessage = null,
                             reportSuccessMessage = resp.aiWarning?.let { w ->
                                 "${resp.message} (Note: $w)"
                             } ?: resp.message,
@@ -254,21 +293,28 @@ class FindItViewModel(
                     loadRecentFoundItems()
                     onSuccess()
                 }.onFailure { err ->
+                    progressJob.cancel()
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
+                            loadingProgress = null,
+                            loadingStepMessage = null,
                             errorMessage = err.message ?: "Failed to report found item."
                         )
                     }
                 }
             } catch (e: Exception) {
+                progressJob?.cancel()
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,
+                        loadingProgress = null,
+                        loadingStepMessage = null,
                         errorMessage = e.message ?: "Unable to process image."
                     )
                 }
             } finally {
+                progressJob?.cancel()
                 tempFile?.delete()
             }
         }
@@ -288,16 +334,27 @@ class FindItViewModel(
             _uiState.update {
                 it.copy(
                     isSubmitting = true,
-                    loadingMessage = "Analyzing photo & running 3-tier Gemini AI matching...",
+                    loadingMessage = "Analyzing Lost Item",
+                    loadingProgress = 0.08f,
+                    loadingStepMessage = "Preparing & optimizing photo...",
                     errorMessage = null,
                     searchResponse = null
                 )
             }
             var tempFile: File? = null
+            var progressJob: kotlinx.coroutines.Job? = null
             try {
                 tempFile = withContext(Dispatchers.IO) {
                     ImageUtils.prepareImageForUpload(context, imageUri)
                 }
+                progressJob = launchStagedProgress(
+                    listOf(
+                        0L to (0.22f to "Uploading photo to server..."),
+                        1100L to (0.44f to "Generating AI visual description..."),
+                        1600L to (0.68f to "Comparing metadata & descriptions..."),
+                        2000L to (0.88f to "Running visual similarity matching...")
+                    )
+                )
                 repository.searchLost(
                     token = _uiState.value.userToken,
                     imageFile = tempFile,
@@ -307,26 +364,47 @@ class FindItViewModel(
                     brand = brand,
                     description = description
                 ).onSuccess { resp ->
+                    progressJob.cancel()
                     _uiState.update {
-                        it.copy(isSubmitting = false, searchResponse = resp)
+                        it.copy(
+                            loadingProgress = 1.0f,
+                            loadingStepMessage = "Match analysis complete!"
+                        )
                     }
-                    onResultsReady()
-                }.onFailure { err ->
+                    delay(180L)
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
+                            loadingProgress = null,
+                            loadingStepMessage = null,
+                            searchResponse = resp
+                        )
+                    }
+                    loadRecentFoundItems()
+                    onResultsReady()
+                }.onFailure { err ->
+                    progressJob.cancel()
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            loadingProgress = null,
+                            loadingStepMessage = null,
                             errorMessage = err.message ?: "Search failed."
                         )
                     }
                 }
             } catch (e: Exception) {
+                progressJob?.cancel()
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,
+                        loadingProgress = null,
+                        loadingStepMessage = null,
                         errorMessage = e.message ?: "Unable to process image."
                     )
                 }
             } finally {
+                progressJob?.cancel()
                 tempFile?.delete()
             }
         }
@@ -397,10 +475,27 @@ class FindItViewModel(
             it.copy(
                 userToken = null,
                 currentUser = null,
+                myItems = emptyList(),
                 notifications = emptyList(),
                 unreadNotificationCount = 0,
                 popupMatchNotification = null
             )
+        }
+    }
+
+    fun loadMyItems() {
+        val token = _uiState.value.userToken ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMyItems = it.myItems.isEmpty()) }
+            repository.getMyItems(token)
+                .onSuccess { resp ->
+                    _uiState.update {
+                        it.copy(myItems = resp.items, isLoadingMyItems = false)
+                    }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(isLoadingMyItems = false) }
+                }
         }
     }
 
@@ -470,6 +565,68 @@ class FindItViewModel(
 
     fun dismissFinderMatchPopup() {
         _uiState.update { it.copy(finderMatchedLostItem = null) }
+    }
+
+    fun loadMockSearchResults(onReady: () -> Unit) {
+        val samplePhoto = _uiState.value.recentFoundItems.firstOrNull()?.imageUrl
+        val mockMatches = listOf(
+            MatchResultDto(
+                confidence = 0.94,
+                scores = MatchScoresDto(
+                    metadata = 0.96,
+                    description = 0.92,
+                    image = 0.95,
+                    confidence = 0.94
+                ),
+                item = ItemDto(
+                    id = 9001,
+                    referenceId = "FND-20261128-94A2KM",
+                    status = "found",
+                    itemType = "Electronics",
+                    color = "Black",
+                    brand = "Zebronics",
+                    location = "Block 28 Building",
+                    imageFilename = "mock_mouse.jpg",
+                    imageUrl = samplePhoto,
+                    aiDescription = "A black, wireless computer mouse with a sleek, low-profile ergonomic design. The top surface has a smooth matte black finish with subtle Zebronics branding near the palm rest, a centered scroll wheel illuminated with green RGB accent lighting, and dual side thumb buttons on the left edge.\n\nFinder notes: Zebronics brand mouse, rgb lightings",
+                    contactInfo = "+91 88650 16512",
+                    timestamp = java.time.Instant.now().minusSeconds(7200).toString()
+                )
+            ),
+            MatchResultDto(
+                confidence = 0.78,
+                scores = MatchScoresDto(
+                    metadata = 0.80,
+                    description = 0.75,
+                    image = 0.79,
+                    confidence = 0.78
+                ),
+                item = ItemDto(
+                    id = 9002,
+                    referenceId = "FND-20261128-78B4QP",
+                    status = "found",
+                    itemType = "Electronics",
+                    color = "Dark Grey",
+                    brand = "Logitech",
+                    location = "Central Library 2nd Floor",
+                    imageFilename = "mock_mouse_2.jpg",
+                    imageUrl = null,
+                    aiDescription = "Compact wireless optical mouse in dark matte grey finish, found near study desk #14.",
+                    contactInfo = "library.desk@campus.edu",
+                    timestamp = java.time.Instant.now().minusSeconds(18000).toString()
+                )
+            )
+        )
+        _uiState.update {
+            it.copy(
+                searchResponse = SearchLostResponse(
+                    searchDescription = "Black wireless ergonomic computer mouse with a matte dark plastic shell, subtle Zebronics logo on the palm rest, green-lit RGB scroll wheel and side accent strip, and two programmable thumb buttons along the left grip. Minor desk wear visible on the bottom PTFE glides.",
+                    matchCount = mockMatches.size,
+                    matches = mockMatches
+                )
+            )
+        }
+        onReady()
     }
 
     fun updateProfile(

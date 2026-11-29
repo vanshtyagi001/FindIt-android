@@ -104,4 +104,10 @@ interface FindItApiService {
     suspend fun markAllNotificationsRead(
         @Header("Authorization") bearerToken: String
     ): Response<MessageResponse>
+
+    @GET("my-items")
+    suspend fun getMyItems(
+        @Header("Authorization") bearerToken: String,
+        @Query("status") status: String? = null
+    ): Response<ItemsListResponse>
 }
