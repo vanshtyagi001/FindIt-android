@@ -37,7 +37,9 @@ interface FindItApiService {
         @Part("contact_info") contactInfo: RequestBody,
         @Part("color") color: RequestBody? = null,
         @Part("brand") brand: RequestBody? = null,
-        @Part("description") description: RequestBody? = null
+        @Part("description") description: RequestBody? = null,
+        @Part("latitude") latitude: RequestBody? = null,
+        @Part("longitude") longitude: RequestBody? = null
     ): Response<ReportFoundResponse>
 
     @Multipart
@@ -49,7 +51,9 @@ interface FindItApiService {
         @Part("location") location: RequestBody,
         @Part("color") color: RequestBody? = null,
         @Part("brand") brand: RequestBody? = null,
-        @Part("description") description: RequestBody? = null
+        @Part("description") description: RequestBody? = null,
+        @Part("latitude") latitude: RequestBody? = null,
+        @Part("longitude") longitude: RequestBody? = null
     ): Response<SearchLostResponse>
 
     @POST("auth/register")
@@ -110,4 +114,56 @@ interface FindItApiService {
         @Header("Authorization") bearerToken: String,
         @Query("status") status: String? = null
     ): Response<ItemsListResponse>
+
+    @POST("conversations")
+    suspend fun startOrGetConversation(
+        @Header("Authorization") bearerToken: String,
+        @Body body: StartConversationRequest
+    ): Response<ConversationResponse>
+
+    @GET("conversations")
+    suspend fun getConversations(
+        @Header("Authorization") bearerToken: String
+    ): Response<ConversationsResponse>
+
+    @GET("conversations/{convId}/messages")
+    suspend fun getMessages(
+        @Header("Authorization") bearerToken: String,
+        @Path("convId") convId: Int
+    ): Response<MessagesResponse>
+
+    @POST("conversations/{convId}/messages")
+    suspend fun sendMessage(
+        @Header("Authorization") bearerToken: String,
+        @Path("convId") convId: Int,
+        @Body body: SendMessageRequest
+    ): Response<SendMessageResponse>
+
+    @GET("settings")
+    suspend fun getAppSettings(): Response<AppSettingsDto>
+
+    @PUT("admin/settings")
+    suspend fun updateAdminSettings(
+        @Header("Authorization") bearerToken: String,
+        @Body body: UpdateAdminSettingsRequest
+    ): Response<AppSettingsDto>
+
+    @POST("items/{itemId}/claim")
+    suspend fun claimItem(
+        @Header("Authorization") bearerToken: String,
+        @Path("itemId") itemId: Int,
+        @Body body: ClaimItemRequest
+    ): Response<ClaimResponse>
+
+    @GET("admin/claims")
+    suspend fun getAdminClaims(
+        @Header("Authorization") bearerToken: String
+    ): Response<AdminClaimsResponse>
+
+    @POST("admin/claims/{claimId}/decision")
+    suspend fun decideClaim(
+        @Header("Authorization") bearerToken: String,
+        @Path("claimId") claimId: Int,
+        @Body body: ClaimDecisionRequest
+    ): Response<ClaimResponse>
 }

@@ -13,7 +13,15 @@ import androidx.lifecycle.viewModelScope
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.vanshtyagi.findit.BuildConfig
+import com.vanshtyagi.findit.data.local.FindItDatabase
+import com.vanshtyagi.findit.data.local.ItemDao
 import com.vanshtyagi.findit.data.local.LocalCacheManager
+import com.vanshtyagi.findit.data.local.toDto
+import com.vanshtyagi.findit.data.local.toEntity
+import com.vanshtyagi.findit.data.remote.AppSettingsDto
+import com.vanshtyagi.findit.data.remote.ChatMessageDto
+import com.vanshtyagi.findit.data.remote.ClaimRequestDto
+import com.vanshtyagi.findit.data.remote.ConversationDto
 import com.vanshtyagi.findit.data.remote.ItemDto
 import com.vanshtyagi.findit.data.remote.MatchResultDto
 import com.vanshtyagi.findit.data.remote.MatchScoresDto
@@ -61,7 +69,16 @@ data class FindItUiState(
     val unreadNotificationCount: Int = 0,
     val isLoadingNotifications: Boolean = false,
     val popupMatchNotification: NotificationDto? = null,
-    val finderMatchedLostItem: MatchResultDto? = null
+    val finderMatchedLostItem: MatchResultDto? = null,
+    val conversations: List<ConversationDto> = emptyList(),
+    val isLoadingConversations: Boolean = false,
+    val activeConversation: ConversationDto? = null,
+    val activeMessages: List<ChatMessageDto> = emptyList(),
+    val isLoadingMessages: Boolean = false,
+    val isSendingMessage: Boolean = false,
+    val appSettings: AppSettingsDto = AppSettingsDto(),
+    val adminClaims: List<ClaimRequestDto> = emptyList(),
+    val isLoadingClaims: Boolean = false
 ) {
     companion object {
         val DEFAULT_ITEM_TYPES = listOf(
@@ -83,15 +100,42 @@ class FindItViewModel(
 
     private val repository: FindItRepository = FindItRepository()
     private val cacheManager: LocalCacheManager = LocalCacheManager(application)
+    private val itemDao: ItemDao = FindItDatabase.getInstance(application).itemDao()
 
     private val _uiState = MutableStateFlow(FindItUiState())
     val uiState: StateFlow<FindItUiState> = _uiState.asStateFlow()
     private val shownPopupNotificationIds = mutableSetOf<Int>()
 
     init {
-        hydrateFromCache()
+        hydrateUserSession()
+        observeRoomItems()
         warmUpAndLoad()
         startNotificationPolling()
+    }
+
+    private fun observeRoomItems() {
+        viewModelScope.launch {
+            itemDao.observeRecentItems(25).collect { entities ->
+                val dtos = entities.map { it.toDto() }
+                _uiState.update { state ->
+                    state.copy(
+                        recentFoundItems = dtos,
+                        isLoadingItems = if (dtos.isNotEmpty()) false else state.isLoadingItems
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            itemDao.observeAllItems().collect { entities ->
+                val dtos = entities.map { it.toDto() }
+                _uiState.update { state ->
+                    state.copy(
+                        allItems = dtos,
+                        allItemsTotal = maxOf(state.allItemsTotal, dtos.size)
+                    )
+                }
+            }
+        }
     }
 
     private fun startNotificationPolling() {
@@ -105,15 +149,13 @@ class FindItViewModel(
         }
     }
 
-    private fun hydrateFromCache() {
-        val cachedItems = cacheManager.getCachedItems()
+    private fun hydrateUserSession() {
         val cachedSession = cacheManager.getUserSession()
-        if (cachedItems.isNotEmpty() || cachedSession != null) {
+        if (cachedSession != null) {
             _uiState.update { state ->
                 state.copy(
-                    recentFoundItems = cachedItems,
-                    userToken = cachedSession?.first,
-                    currentUser = cachedSession?.second
+                    userToken = cachedSession.first,
+                    currentUser = cachedSession.second
                 )
             }
         }
@@ -130,11 +172,12 @@ class FindItViewModel(
                 _uiState.update { it.copy(serverStatus = ServerStatus.WAKING) }
             }
             repository.checkHealth()
-                .onSuccess {
+                .onSuccess { health ->
                     _uiState.update {
                         it.copy(
                             serverStatus = ServerStatus.ONLINE,
-                            itemTypes = FindItUiState.DEFAULT_ITEM_TYPES
+                            itemTypes = FindItUiState.DEFAULT_ITEM_TYPES,
+                            appSettings = health.settings ?: it.appSettings
                         )
                     }
                 }
@@ -157,6 +200,9 @@ class FindItViewModel(
             }
             repository.listItems(status = null, limit = 25)
                 .onSuccess { resp ->
+                    withContext(Dispatchers.IO) {
+                        itemDao.upsertAll(resp.items.map { it.toEntity() })
+                    }
                     _uiState.update {
                         it.copy(
                             recentFoundItems = resp.items,
@@ -164,9 +210,6 @@ class FindItViewModel(
                             isSyncing = false,
                             serverStatus = ServerStatus.ONLINE
                         )
-                    }
-                    withContext(Dispatchers.IO) {
-                        cacheManager.saveCachedItems(resp.items)
                     }
                 }
                 .onFailure { err ->
@@ -193,6 +236,9 @@ class FindItViewModel(
             }
             repository.listItems(status = null, limit = 100)
                 .onSuccess { resp ->
+                    withContext(Dispatchers.IO) {
+                        itemDao.replaceAll(resp.items.map { it.toEntity() })
+                    }
                     _uiState.update {
                         it.copy(
                             allItems = resp.items,
@@ -234,6 +280,8 @@ class FindItViewModel(
         color: String,
         brand: String,
         description: String,
+        latitude: Double? = null,
+        longitude: Double? = null,
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
@@ -269,7 +317,9 @@ class FindItViewModel(
                     contactInfo = contactInfo,
                     color = color,
                     brand = brand,
-                    description = description
+                    description = description,
+                    latitude = latitude,
+                    longitude = longitude
                 ).onSuccess { resp ->
                     progressJob.cancel()
                     _uiState.update {
@@ -328,6 +378,8 @@ class FindItViewModel(
         color: String,
         brand: String,
         description: String,
+        latitude: Double? = null,
+        longitude: Double? = null,
         onResultsReady: () -> Unit
     ) {
         viewModelScope.launch {
@@ -362,7 +414,9 @@ class FindItViewModel(
                     location = location,
                     color = color,
                     brand = brand,
-                    description = description
+                    description = description,
+                    latitude = latitude,
+                    longitude = longitude
                 ).onSuccess { resp ->
                     progressJob.cancel()
                     _uiState.update {
@@ -478,7 +532,10 @@ class FindItViewModel(
                 myItems = emptyList(),
                 notifications = emptyList(),
                 unreadNotificationCount = 0,
-                popupMatchNotification = null
+                popupMatchNotification = null,
+                conversations = emptyList(),
+                activeConversation = null,
+                activeMessages = emptyList()
             )
         }
     }
@@ -774,6 +831,9 @@ class FindItViewModel(
             _uiState.update { it.copy(isSubmitting = true, loadingMessage = "Deleting item #$itemId...") }
             repository.deleteItem(token, itemId)
                 .onSuccess { resp ->
+                    withContext(Dispatchers.IO) {
+                        itemDao.deleteById(itemId)
+                    }
                     _uiState.update {
                         it.copy(isSubmitting = false, adminStatusMessage = resp.message)
                     }
@@ -793,7 +853,9 @@ class FindItViewModel(
             _uiState.update { it.copy(isSubmitting = true, loadingMessage = "Clearing all items...") }
             repository.clearAllItems(token)
                 .onSuccess { resp ->
-                    cacheManager.clearCachedItems()
+                    withContext(Dispatchers.IO) {
+                        itemDao.clearAll()
+                    }
                     _uiState.update {
                         it.copy(isSubmitting = false, adminStatusMessage = resp.message)
                     }
@@ -818,6 +880,207 @@ class FindItViewModel(
             } else {
                 state.copy(errorMessage = null, reportSuccessMessage = null, adminStatusMessage = null)
             }
+        }
+    }
+
+    fun loadConversations() {
+        val token = _uiState.value.userToken ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingConversations = true, errorMessage = null) }
+            repository.getConversations(token)
+                .onSuccess { res ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingConversations = false,
+                            conversations = res.conversations
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingConversations = false,
+                            errorMessage = err.message ?: "Failed to load messages."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun startConversation(itemId: Int, onReady: (Int) -> Unit) {
+        val token = _uiState.value.userToken
+        if (token.isNullOrBlank()) {
+            _uiState.update { it.copy(errorMessage = "Please sign in to chat with the reporter.") }
+            return
+        }
+        viewModelScope.launch {
+            repository.startOrGetConversation(token, itemId)
+                .onSuccess { res ->
+                    _uiState.update { it.copy(activeConversation = res.conversation) }
+                    onReady(res.conversation.id)
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = err.message ?: "Could not open chat.")
+                    }
+                }
+        }
+    }
+
+    fun loadMessages(convId: Int, silent: Boolean = false) {
+        val token = _uiState.value.userToken ?: return
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.update { it.copy(isLoadingMessages = true) }
+            }
+            repository.getMessages(token, convId)
+                .onSuccess { res ->
+                    _uiState.update { state ->
+                        val updatedConvs = if (res.conversation != null) {
+                            state.conversations.map {
+                                if (it.id == convId) res.conversation else it
+                            }
+                        } else {
+                            state.conversations
+                        }
+                        state.copy(
+                            isLoadingMessages = false,
+                            activeConversation = res.conversation ?: state.activeConversation,
+                            activeMessages = res.messages,
+                            conversations = updatedConvs
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingMessages = false,
+                            errorMessage = if (silent) it.errorMessage else (err.message ?: "Failed to load messages.")
+                        )
+                    }
+                }
+        }
+    }
+
+    fun sendMessage(convId: Int, body: String, onSent: () -> Unit = {}) {
+        val token = _uiState.value.userToken ?: return
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSendingMessage = true) }
+            repository.sendMessage(token, convId, trimmed)
+                .onSuccess { res ->
+                    _uiState.update { state ->
+                        state.copy(
+                            isSendingMessage = false,
+                            activeMessages = state.activeMessages + res.message
+                        )
+                    }
+                    onSent()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isSendingMessage = false,
+                            errorMessage = err.message ?: "Failed to send message."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun clearActiveChat() {
+        _uiState.update { it.copy(activeConversation = null, activeMessages = emptyList()) }
+    }
+
+    fun refreshAppSettings() {
+        viewModelScope.launch {
+            repository.getAppSettings()
+                .onSuccess { settings ->
+                    _uiState.update { it.copy(appSettings = settings) }
+                }
+        }
+    }
+
+    fun updateAdminSettings(allowDirectContact: Boolean, allowDirectChat: Boolean) {
+        val token = _uiState.value.adminToken ?: return
+        viewModelScope.launch {
+            repository.updateAdminSettings(token, allowDirectContact, allowDirectChat)
+                .onSuccess { updated ->
+                    _uiState.update {
+                        it.copy(
+                            appSettings = updated,
+                            adminStatusMessage = "Settings updated."
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = err.message ?: "Failed to update settings.")
+                    }
+                }
+        }
+    }
+
+    fun loadAdminClaims() {
+        val token = _uiState.value.adminToken ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingClaims = true) }
+            repository.getAdminClaims(token)
+                .onSuccess { res ->
+                    _uiState.update {
+                        it.copy(isLoadingClaims = false, adminClaims = res.claims)
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingClaims = false,
+                            errorMessage = err.message ?: "Failed to load claims."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun decideClaim(claimId: Int, decision: String, adminNote: String? = null) {
+        val token = _uiState.value.adminToken ?: return
+        viewModelScope.launch {
+            repository.decideClaim(token, claimId, decision, adminNote)
+                .onSuccess { res ->
+                    _uiState.update { state ->
+                        state.copy(
+                            adminStatusMessage = res.message,
+                            adminClaims = state.adminClaims.map {
+                                if (it.id == claimId) res.claim else it
+                            }
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = err.message ?: "Failed to update claim.")
+                    }
+                }
+        }
+    }
+
+    fun submitClaim(itemId: Int, proofNote: String, onSuccess: (String) -> Unit) {
+        val token = _uiState.value.userToken
+        if (token.isNullOrBlank()) {
+            _uiState.update { it.copy(errorMessage = "Please sign in to submit a claim.") }
+            return
+        }
+        viewModelScope.launch {
+            repository.claimItem(token, itemId, proofNote)
+                .onSuccess { res ->
+                    onSuccess(res.message)
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = err.message ?: "Failed to submit claim.")
+                    }
+                }
         }
     }
 }

@@ -1,19 +1,31 @@
 package com.vanshtyagi.findit.data.repository
 
 import com.google.gson.Gson
+import com.vanshtyagi.findit.data.remote.AdminClaimsResponse
 import com.vanshtyagi.findit.data.remote.AdminLoginRequest
 import com.vanshtyagi.findit.data.remote.AdminLoginResponse
 import com.vanshtyagi.findit.data.remote.ApiErrorResponse
+import com.vanshtyagi.findit.data.remote.AppSettingsDto
+import com.vanshtyagi.findit.data.remote.ClaimDecisionRequest
+import com.vanshtyagi.findit.data.remote.ClaimItemRequest
+import com.vanshtyagi.findit.data.remote.ClaimResponse
+import com.vanshtyagi.findit.data.remote.ConversationResponse
+import com.vanshtyagi.findit.data.remote.ConversationsResponse
 import com.vanshtyagi.findit.data.remote.FindItApiService
 import com.vanshtyagi.findit.data.remote.GoogleLoginRequest
 import com.vanshtyagi.findit.data.remote.HealthResponse
 import com.vanshtyagi.findit.data.remote.ItemsListResponse
 import com.vanshtyagi.findit.data.remote.MessageResponse
+import com.vanshtyagi.findit.data.remote.MessagesResponse
 import com.vanshtyagi.findit.data.remote.NotificationsResponse
 import com.vanshtyagi.findit.data.remote.ProfileResponse
 import com.vanshtyagi.findit.data.remote.ReportFoundResponse
 import com.vanshtyagi.findit.data.remote.RetrofitClient
 import com.vanshtyagi.findit.data.remote.SearchLostResponse
+import com.vanshtyagi.findit.data.remote.SendMessageRequest
+import com.vanshtyagi.findit.data.remote.SendMessageResponse
+import com.vanshtyagi.findit.data.remote.StartConversationRequest
+import com.vanshtyagi.findit.data.remote.UpdateAdminSettingsRequest
 import com.vanshtyagi.findit.data.remote.UpdateProfileRequest
 import com.vanshtyagi.findit.data.remote.UserAuthResponse
 import com.vanshtyagi.findit.data.remote.UserLoginRequest
@@ -53,7 +65,9 @@ class FindItRepository(
         contactInfo: String,
         color: String?,
         brand: String?,
-        description: String?
+        description: String?,
+        latitude: Double? = null,
+        longitude: Double? = null
     ): Result<ReportFoundResponse> = safeCall {
         val imagePart = MultipartBody.Part.createFormData(
             "item_image",
@@ -68,7 +82,9 @@ class FindItRepository(
             contactInfo = contactInfo.trim().toRequestBody(textPlain),
             color = color?.trim()?.takeIf { it.isNotEmpty() }?.toRequestBody(textPlain),
             brand = brand?.trim()?.takeIf { it.isNotEmpty() }?.toRequestBody(textPlain),
-            description = description?.trim()?.takeIf { it.isNotEmpty() }?.toRequestBody(textPlain)
+            description = description?.trim()?.takeIf { it.isNotEmpty() }?.toRequestBody(textPlain),
+            latitude = latitude?.toString()?.toRequestBody(textPlain),
+            longitude = longitude?.toString()?.toRequestBody(textPlain)
         )
     }
 
@@ -79,7 +95,9 @@ class FindItRepository(
         location: String,
         color: String?,
         brand: String?,
-        description: String?
+        description: String?,
+        latitude: Double? = null,
+        longitude: Double? = null
     ): Result<SearchLostResponse> = safeCall {
         val imagePart = MultipartBody.Part.createFormData(
             "item_image",
@@ -93,7 +111,9 @@ class FindItRepository(
             location = location.trim().toRequestBody(textPlain),
             color = color?.trim()?.takeIf { it.isNotEmpty() }?.toRequestBody(textPlain),
             brand = brand?.trim()?.takeIf { it.isNotEmpty() }?.toRequestBody(textPlain),
-            description = description?.trim()?.takeIf { it.isNotEmpty() }?.toRequestBody(textPlain)
+            description = description?.trim()?.takeIf { it.isNotEmpty() }?.toRequestBody(textPlain),
+            latitude = latitude?.toString()?.toRequestBody(textPlain),
+            longitude = longitude?.toString()?.toRequestBody(textPlain)
         )
     }
 
@@ -155,6 +175,54 @@ class FindItRepository(
 
     suspend fun getMyItems(token: String, status: String? = null): Result<ItemsListResponse> = safeCall {
         api.getMyItems("Bearer $token", status)
+    }
+
+    suspend fun startOrGetConversation(token: String, itemId: Int): Result<ConversationResponse> = safeCall {
+        api.startOrGetConversation("Bearer $token", StartConversationRequest(itemId))
+    }
+
+    suspend fun getConversations(token: String): Result<ConversationsResponse> = safeCall {
+        api.getConversations("Bearer $token")
+    }
+
+    suspend fun getMessages(token: String, convId: Int): Result<MessagesResponse> = safeCall {
+        api.getMessages("Bearer $token", convId)
+    }
+
+    suspend fun sendMessage(token: String, convId: Int, body: String): Result<SendMessageResponse> = safeCall {
+        api.sendMessage("Bearer $token", convId, SendMessageRequest(body))
+    }
+
+    suspend fun getAppSettings(): Result<AppSettingsDto> = safeCall {
+        api.getAppSettings()
+    }
+
+    suspend fun updateAdminSettings(
+        token: String,
+        allowDirectContact: Boolean,
+        allowDirectChat: Boolean
+    ): Result<AppSettingsDto> = safeCall {
+        api.updateAdminSettings(
+            "Bearer $token",
+            UpdateAdminSettingsRequest(allowDirectContact, allowDirectChat)
+        )
+    }
+
+    suspend fun claimItem(token: String, itemId: Int, proofNote: String): Result<ClaimResponse> = safeCall {
+        api.claimItem("Bearer $token", itemId, ClaimItemRequest(proofNote))
+    }
+
+    suspend fun getAdminClaims(token: String): Result<AdminClaimsResponse> = safeCall {
+        api.getAdminClaims("Bearer $token")
+    }
+
+    suspend fun decideClaim(
+        token: String,
+        claimId: Int,
+        decision: String,
+        adminNote: String? = null
+    ): Result<ClaimResponse> = safeCall {
+        api.decideClaim("Bearer $token", claimId, ClaimDecisionRequest(decision, adminNote))
     }
 
     private suspend fun <T> safeCall(block: suspend () -> Response<T>): Result<T> {

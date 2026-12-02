@@ -7,6 +7,7 @@ data class HealthResponse(
     val service: String,
     @SerializedName("item_types") val itemTypes: List<String> = emptyList(),
     val thresholds: ThresholdsDto? = null,
+    val settings: AppSettingsDto? = null,
     val timestamp: String? = null
 )
 
@@ -28,6 +29,8 @@ data class ItemDto(
     @SerializedName("image_url") val imageUrl: String? = null,
     @SerializedName("ai_description") val aiDescription: String? = null,
     @SerializedName("contact_info") val contactInfo: String,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
     val timestamp: String? = null
 )
 
@@ -148,4 +151,101 @@ data class NotificationsResponse(
 
 data class ApiErrorResponse(
     val error: String? = null
+)
+
+data class ConversationUserDto(
+    val id: Int,
+    val name: String,
+    @SerializedName("avatar_url") val avatarUrl: String? = null
+)
+
+data class ChatMessageDto(
+    val id: Int,
+    @SerializedName("conversation_id") val conversationId: Int,
+    @SerializedName("sender_id") val senderId: Int,
+    val body: String,
+    @SerializedName("is_read") val isRead: Boolean = false,
+    @SerializedName("created_at") val createdAt: String? = null
+)
+
+data class ConversationDto(
+    val id: Int,
+    @SerializedName("item_id") val itemId: Int,
+    @SerializedName("other_user") val otherUser: ConversationUserDto? = null,
+    val item: ItemDto? = null,
+    @SerializedName("last_message") val lastMessage: ChatMessageDto? = null,
+    @SerializedName("unread_count") val unreadCount: Int = 0,
+    @SerializedName("updated_at") val updatedAt: String? = null
+)
+
+data class ConversationsResponse(
+    val conversations: List<ConversationDto> = emptyList()
+)
+
+data class ConversationResponse(
+    val conversation: ConversationDto
+)
+
+data class MessagesResponse(
+    val conversation: ConversationDto? = null,
+    val messages: List<ChatMessageDto> = emptyList()
+)
+
+data class SendMessageResponse(
+    val message: ChatMessageDto
+)
+
+data class StartConversationRequest(
+    @SerializedName("item_id") val itemId: Int
+)
+
+data class SendMessageRequest(
+    val body: String
+)
+
+data class AppSettingsDto(
+    @SerializedName("allow_direct_contact") val allowDirectContact: Boolean = true,
+    @SerializedName("allow_direct_chat") val allowDirectChat: Boolean = true,
+    @SerializedName("claim_to_admin_active") val claimToAdminActive: Boolean = true
+)
+
+data class UpdateAdminSettingsRequest(
+    @SerializedName("allow_direct_contact") val allowDirectContact: Boolean,
+    @SerializedName("allow_direct_chat") val allowDirectChat: Boolean
+)
+
+data class ClaimItemRequest(
+    @SerializedName("proof_note") val proofNote: String
+)
+
+data class ClaimClaimantDto(
+    val id: Int,
+    val name: String,
+    val email: String,
+    val phone: String? = null
+)
+
+data class ClaimRequestDto(
+    val id: Int,
+    @SerializedName("item_id") val itemId: Int,
+    @SerializedName("proof_note") val proofNote: String,
+    val status: String,
+    @SerializedName("admin_note") val adminNote: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null,
+    val item: ItemDto? = null,
+    val claimant: ClaimClaimantDto? = null
+)
+
+data class ClaimResponse(
+    val message: String,
+    val claim: ClaimRequestDto
+)
+
+data class AdminClaimsResponse(
+    val claims: List<ClaimRequestDto> = emptyList()
+)
+
+data class ClaimDecisionRequest(
+    val decision: String,
+    @SerializedName("admin_note") val adminNote: String? = null
 )
