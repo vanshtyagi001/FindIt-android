@@ -41,6 +41,7 @@ import com.vanshtyagi.findit.ui.components.FieldLabel
 import com.vanshtyagi.findit.ui.components.FormHeaderBanner
 import com.vanshtyagi.findit.ui.components.ImagePickerCard
 import com.vanshtyagi.findit.ui.components.LoadingOverlay
+import com.vanshtyagi.findit.ui.components.LocationPickerField
 import com.vanshtyagi.findit.ui.components.findItTextFieldColors
 import com.vanshtyagi.findit.ui.theme.FindItColors
 import com.vanshtyagi.findit.ui.viewmodel.FindItUiState
@@ -49,11 +50,14 @@ import com.vanshtyagi.findit.ui.viewmodel.FindItUiState
 fun SearchLostScreen(
     uiState: FindItUiState,
     onBack: () -> Unit,
-    onSearch: (Uri, String, String, String, String, String) -> Unit
+    onSearch: (Uri, String, String, String, String, String, Double?, Double?) -> Unit
 ) {
     var imageUri by remember { mutableStateOf<Uri?>(null) }
     var category by remember { mutableStateOf(uiState.itemTypes.firstOrNull() ?: "Electronics") }
     var location by remember { mutableStateOf("") }
+    var gpsLocationText by remember { mutableStateOf("") }
+    var latitude by remember { mutableStateOf<Double?>(null) }
+    var longitude by remember { mutableStateOf<Double?>(null) }
     var description by remember { mutableStateOf("") }
     var color by remember { mutableStateOf("") }
     var brand by remember { mutableStateOf("") }
@@ -78,7 +82,7 @@ fun SearchLostScreen(
                                 localError = "Last Known Location is required."
                             else -> {
                                 localError = null
-                                onSearch(uri, category, location, color, brand, description)
+                                onSearch(uri, category, location, color, brand, description, latitude, longitude)
                             }
                         }
                     },
@@ -178,6 +182,19 @@ fun SearchLostScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 colors = fieldColors,
                                 modifier = Modifier.fillMaxWidth()
+                            )
+
+                            LocationPickerField(
+                                gpsText = gpsLocationText,
+                                onGpsTextChange = { gpsLocationText = it },
+                                onLocationResolved = { resolved ->
+                                    latitude = resolved.latitude
+                                    longitude = resolved.longitude
+                                    if (location.isBlank()) {
+                                        location = resolved.areaName
+                                    }
+                                },
+                                accentColor = FindItColors.RoyalBlue
                             )
 
                             OutlinedTextField(

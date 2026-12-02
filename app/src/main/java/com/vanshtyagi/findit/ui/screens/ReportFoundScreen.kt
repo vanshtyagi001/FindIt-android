@@ -41,6 +41,7 @@ import com.vanshtyagi.findit.ui.components.FieldLabel
 import com.vanshtyagi.findit.ui.components.FormHeaderBanner
 import com.vanshtyagi.findit.ui.components.ImagePickerCard
 import com.vanshtyagi.findit.ui.components.LoadingOverlay
+import com.vanshtyagi.findit.ui.components.LocationPickerField
 import com.vanshtyagi.findit.ui.components.findItTextFieldColors
 import com.vanshtyagi.findit.ui.theme.FindItColors
 import com.vanshtyagi.findit.ui.viewmodel.FindItUiState
@@ -49,11 +50,14 @@ import com.vanshtyagi.findit.ui.viewmodel.FindItUiState
 fun ReportFoundScreen(
     uiState: FindItUiState,
     onBack: () -> Unit,
-    onSubmit: (Uri, String, String, String, String, String, String) -> Unit
+    onSubmit: (Uri, String, String, String, String, String, String, Double?, Double?) -> Unit
 ) {
     var imageUri by remember { mutableStateOf<Uri?>(null) }
     var category by remember { mutableStateOf(uiState.itemTypes.firstOrNull() ?: "Electronics") }
     var location by remember { mutableStateOf("") }
+    var gpsLocationText by remember { mutableStateOf("") }
+    var latitude by remember { mutableStateOf<Double?>(null) }
+    var longitude by remember { mutableStateOf<Double?>(null) }
     var contactInfo by remember(uiState.currentUser?.id) {
         mutableStateOf(
             uiState.currentUser?.phone?.takeIf { it.isNotBlank() }
@@ -84,7 +88,7 @@ fun ReportFoundScreen(
                             contactInfo.isBlank() -> localError = "Contact Info is required."
                             else -> {
                                 localError = null
-                                onSubmit(uri, category, location, contactInfo, color, brand, description)
+                                onSubmit(uri, category, location, contactInfo, color, brand, description, latitude, longitude)
                             }
                         }
                     },
@@ -184,6 +188,19 @@ fun ReportFoundScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 colors = fieldColors,
                                 modifier = Modifier.fillMaxWidth()
+                            )
+
+                            LocationPickerField(
+                                gpsText = gpsLocationText,
+                                onGpsTextChange = { gpsLocationText = it },
+                                onLocationResolved = { resolved ->
+                                    latitude = resolved.latitude
+                                    longitude = resolved.longitude
+                                    if (location.isBlank()) {
+                                        location = resolved.areaName
+                                    }
+                                },
+                                accentColor = FindItColors.Terracotta
                             )
 
                             OutlinedTextField(
