@@ -72,7 +72,9 @@ fun NotificationsScreen(
     onRefresh: () -> Unit,
     onMarkRead: (Int) -> Unit,
     onMarkAllRead: () -> Unit,
-    onSignInClick: () -> Unit
+    onSignInClick: () -> Unit,
+    onStartChat: ((Int) -> Unit)? = null,
+    onClaimItem: ((Int, String) -> Unit)? = null
 ) {
     LaunchedEffect(uiState.userToken) {
         if (uiState.userToken != null) {
@@ -259,7 +261,21 @@ fun NotificationsScreen(
     selectedFoundItem?.let { item ->
         ItemDetailBottomSheet(
             item = item,
-            onDismiss = { selectedFoundItem = null }
+            onDismiss = { selectedFoundItem = null },
+            allowDirectContact = uiState.appSettings.allowDirectContact,
+            allowDirectChat = uiState.appSettings.allowDirectChat,
+            onStartChat = if (onStartChat != null) {
+                {
+                    selectedFoundItem = null
+                    onStartChat(item.id)
+                }
+            } else null,
+            onClaimItem = if (onClaimItem != null) {
+                { proof ->
+                    selectedFoundItem = null
+                    onClaimItem(item.id, proof)
+                }
+            } else null
         )
     }
 }

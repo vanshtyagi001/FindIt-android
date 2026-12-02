@@ -40,13 +40,16 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -62,9 +65,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -111,7 +116,9 @@ private enum class ItemSortOrder(val label: String) {
 fun BrowseItemsScreen(
     uiState: FindItUiState,
     onBack: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onStartChat: ((Int) -> Unit)? = null,
+    onClaimItem: ((Int, String) -> Unit)? = null
 ) {
     LaunchedEffect(Unit) {
         onRefresh()
@@ -518,7 +525,21 @@ fun BrowseItemsScreen(
     selectedItem?.let { item ->
         ItemDetailBottomSheet(
             item = item,
-            onDismiss = { selectedItem = null }
+            onDismiss = { selectedItem = null },
+            allowDirectContact = uiState.appSettings.allowDirectContact,
+            allowDirectChat = uiState.appSettings.allowDirectChat,
+            onStartChat = if (onStartChat != null) {
+                {
+                    selectedItem = null
+                    onStartChat(item.id)
+                }
+            } else null,
+            onClaimItem = if (onClaimItem != null) {
+                { proof ->
+                    selectedItem = null
+                    onClaimItem(item.id, proof)
+                }
+            } else null
         )
     }
 }
@@ -527,11 +548,18 @@ fun BrowseItemsScreen(
 @Composable
 fun ItemDetailBottomSheet(
     item: ItemDto,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    allowDirectContact: Boolean = true,
+    allowDirectChat: Boolean = true,
+    onStartChat: (() -> Unit)? = null,
+    onClaimItem: ((String) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    var showClaimDialog by remember { mutableStateOf(false) }
+    var claimProof by remember { mutableStateOf("") }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -540,6 +568,8 @@ fun ItemDetailBottomSheet(
     ) {
         ItemDetailSheetContent(
             item = item,
+            allowDirectContact = allowDirectContact,
+            allowDirectChat = allowDirectChat,
             onContact = {
                 val contact = item.contactInfo.trim()
                 if (contact.contains("@")) {
@@ -560,6 +590,54 @@ fun ItemDetailBottomSheet(
                 val contact = item.contactInfo.trim()
                 clipboardManager.setText(AnnotatedString(contact))
                 Toast.makeText(context, "Contact copied: $contact", Toast.LENGTH_SHORT).show()
+            },
+            onStartChat = onStartChat,
+            onClaimClick = if (onClaimItem != null) {
+                { showClaimDialog = true }
+            } else null
+        )
+    }
+
+    if (showClaimDialog && onClaimItem != null) {
+        AlertDialog(
+            onDismissRequest = { showClaimDialog = false },
+            title = { Text("Claim Item via Admin", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Provide identifying details (serial number, unique marks, or contents) for Admin verification.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF64748B)
+                    )
+                    OutlinedTextField(
+                        value = claimProof,
+                        onValueChange = { claimProof = it },
+                        label = { Text("Verification Details") },
+                        placeholder = { Text("e.g., Blue sticker on back, scratch on corner") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = claimProof.isNotBlank(),
+                    onClick = {
+                        val proof = claimProof.trim()
+                        showClaimDialog = false
+                        claimProof = ""
+                        onClaimItem(proof)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = FindItColors.DeepNavy)
+                ) {
+                    Text("Submit Claim")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClaimDialog = false }) {
+                    Text("Cancel")
+                }
             }
         )
     }
@@ -713,8 +791,12 @@ private fun BrowseItemCard(
 @Composable
 private fun ItemDetailSheetContent(
     item: ItemDto,
+    allowDirectContact: Boolean = true,
+    allowDirectChat: Boolean = true,
     onContact: () -> Unit,
-    onCopyContact: () -> Unit
+    onCopyContact: () -> Unit,
+    onStartChat: (() -> Unit)? = null,
+    onClaimClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val fullImageUrl = item.imageUrl?.takeIf { it.isNotBlank() }
@@ -974,42 +1056,87 @@ private fun ItemDetailSheetContent(
                 .fillMaxWidth()
                 .background(Color.White)
                 .padding(horizontal = 20.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Button(
-                onClick = onContact,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ctaColor,
-                    contentColor = Color.White
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp)
-            ) {
-                Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (isLost) "Contact Owner" else "Contact Finder",
-                    fontWeight = FontWeight.Bold
-                )
+            if (allowDirectContact) {
+                Button(
+                    onClick = onContact,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ctaColor,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                ) {
+                    Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isLost) "Contact" else "Contact",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFF1F5F9),
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onCopyContact)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = "Copy contact info",
+                            tint = FindItColors.DeepNavy,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
 
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFF1F5F9),
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onCopyContact)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.ContentCopy,
-                        contentDescription = "Copy contact info",
-                        tint = FindItColors.DeepNavy,
-                        modifier = Modifier.size(20.dp)
+            if (allowDirectChat && onStartChat != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = FindItColors.RoyalBlue,
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onStartChat)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.ChatBubbleOutline,
+                            contentDescription = "Chat with reporter",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            if (onClaimClick != null) {
+                Button(
+                    onClick = onClaimClick,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FindItColors.DeepNavy,
+                        contentColor = Color.White
+                    ),
+                    modifier = if (!allowDirectContact) {
+                        Modifier.weight(1f).height(50.dp)
+                    } else {
+                        Modifier.height(50.dp)
+                    }
+                ) {
+                    Icon(Icons.Outlined.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (!allowDirectContact) "Claim Item (Admin)" else "Claim",
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }

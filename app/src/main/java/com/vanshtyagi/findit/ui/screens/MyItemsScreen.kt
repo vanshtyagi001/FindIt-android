@@ -300,7 +300,9 @@ fun MyItemsScreen(
     selectedItem?.let { item ->
         ItemDetailBottomSheet(
             item = item,
-            onDismiss = { selectedItem = null }
+            onDismiss = { selectedItem = null },
+            allowDirectContact = uiState.appSettings.allowDirectContact,
+            allowDirectChat = uiState.appSettings.allowDirectChat
         )
     }
 

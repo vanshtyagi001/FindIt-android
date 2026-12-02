@@ -160,7 +160,9 @@ fun HomeScreen(
     onNavigateMyItems: () -> Unit,
     onNavigateMessages: () -> Unit,
     onRefresh: () -> Unit,
-    onDismissReportSuccess: () -> Unit = {}
+    onDismissReportSuccess: () -> Unit = {},
+    onStartChat: ((Int) -> Unit)? = null,
+    onClaimItem: ((Int, String) -> Unit)? = null
 ) {
     LaunchedEffect(uiState.reportSuccessMessage) {
         if (uiState.reportSuccessMessage != null) {
@@ -448,7 +450,21 @@ fun HomeScreen(
     selectedActivityItem?.let { item ->
         ItemDetailBottomSheet(
             item = item,
-            onDismiss = { selectedActivityItem = null }
+            onDismiss = { selectedActivityItem = null },
+            allowDirectContact = uiState.appSettings.allowDirectContact,
+            allowDirectChat = uiState.appSettings.allowDirectChat,
+            onStartChat = if (onStartChat != null) {
+                {
+                    selectedActivityItem = null
+                    onStartChat(item.id)
+                }
+            } else null,
+            onClaimItem = if (onClaimItem != null) {
+                { proof ->
+                    selectedActivityItem = null
+                    onClaimItem(item.id, proof)
+                }
+            } else null
         )
     }
 }

@@ -62,16 +62,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.vanshtyagi.findit.data.remote.ItemDto
 import com.vanshtyagi.findit.ui.screens.AdminScreen
 import com.vanshtyagi.findit.ui.screens.AuthScreen
 import com.vanshtyagi.findit.ui.screens.BrowseItemsScreen
+import com.vanshtyagi.findit.ui.screens.ChatScreen
 import com.vanshtyagi.findit.ui.screens.FindItBottomBar
 import com.vanshtyagi.findit.ui.screens.HomeScreen
 import com.vanshtyagi.findit.ui.screens.ItemDetailBottomSheet
+import com.vanshtyagi.findit.ui.screens.MessagesScreen
 import com.vanshtyagi.findit.ui.screens.MyItemsScreen
 import com.vanshtyagi.findit.ui.screens.NotificationsScreen
 import com.vanshtyagi.findit.ui.screens.QuickActionBottomSheet
@@ -93,6 +97,9 @@ private object Routes {
     const val ADMIN = "admin"
     const val MY_ITEMS = "my_items"
     const val MESSAGES = "messages"
+    const val CHAT = "chat/{convId}"
+
+    fun chat(convId: Int) = "chat/$convId"
 }
 
 private val bottomTabRoutes = setOf(Routes.MY_ITEMS, Routes.MESSAGES)
@@ -259,7 +266,17 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
                     navController.navigate(Routes.MESSAGES)
                 },
                 onRefresh = { viewModel.warmUpAndLoad() },
-                onDismissReportSuccess = { viewModel.clearMessages() }
+                onDismissReportSuccess = { viewModel.clearMessages() },
+                onStartChat = { itemId ->
+                    viewModel.startConversation(itemId) { convId ->
+                        navController.navigate(Routes.chat(convId))
+                    }
+                },
+                onClaimItem = { itemId, proof ->
+                    viewModel.submitClaim(itemId, proof) { msg ->
+                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
             )
         }
 
@@ -268,7 +285,7 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
             ReportFoundScreen(
                 uiState = uiState,
                 onBack = { navController.popBackStack() },
-                onSubmit = { uri, type, loc, contact, color, brand, desc ->
+                onSubmit = { uri, type, loc, contact, color, brand, desc, lat, lng ->
                     viewModel.reportFound(
                         context = context,
                         imageUri = uri,
@@ -278,6 +295,8 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
                         color = color,
                         brand = brand,
                         description = desc,
+                        latitude = lat,
+                        longitude = lng,
                         onSuccess = {
                             navController.popBackStack()
                         }
@@ -291,7 +310,7 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
             SearchLostScreen(
                 uiState = uiState,
                 onBack = { navController.popBackStack() },
-                onSearch = { uri, type, loc, color, brand, desc ->
+                onSearch = { uri, type, loc, color, brand, desc, lat, lng ->
                     viewModel.searchLost(
                         context = context,
                         imageUri = uri,
@@ -300,6 +319,8 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
                         color = color,
                         brand = brand,
                         description = desc,
+                        latitude = lat,
+                        longitude = lng,
                         onResultsReady = {
                             navController.navigate(Routes.RESULTS)
                         }
@@ -313,7 +334,17 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
             BrowseItemsScreen(
                 uiState = uiState,
                 onBack = { navController.popBackStack() },
-                onRefresh = { viewModel.loadAllItems(forceRefresh = true) }
+                onRefresh = { viewModel.loadAllItems(forceRefresh = true) },
+                onStartChat = { itemId ->
+                    viewModel.startConversation(itemId) { convId ->
+                        navController.navigate(Routes.chat(convId))
+                    }
+                },
+                onClaimItem = { itemId, proof ->
+                    viewModel.submitClaim(itemId, proof) { msg ->
+                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
             )
         }
 
@@ -325,7 +356,17 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
                 onRefresh = { viewModel.loadNotifications() },
                 onMarkRead = { id -> viewModel.markNotificationRead(id) },
                 onMarkAllRead = { viewModel.markAllNotificationsRead() },
-                onSignInClick = { navController.navigate(Routes.AUTH) }
+                onSignInClick = { navController.navigate(Routes.AUTH) },
+                onStartChat = { itemId ->
+                    viewModel.startConversation(itemId) { convId ->
+                        navController.navigate(Routes.chat(convId))
+                    }
+                },
+                onClaimItem = { itemId, proof ->
+                    viewModel.submitClaim(itemId, proof) { msg ->
+                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
             )
         }
 
@@ -398,7 +439,15 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
                 onLogin = { user, pass -> viewModel.adminLogin(user, pass) },
                 onLogout = { viewModel.adminLogout() },
                 onDeleteItem = { id -> viewModel.deleteItem(id) },
-                onClearAll = { viewModel.clearAllItems() }
+                onClearAll = { viewModel.clearAllItems() },
+                onRefreshSettings = { viewModel.refreshAppSettings() },
+                onUpdateSettings = { allowContact, allowChat ->
+                    viewModel.updateAdminSettings(allowContact, allowChat)
+                },
+                onRefreshClaims = { viewModel.loadAdminClaims() },
+                onDecideClaim = { claimId, decision ->
+                    viewModel.decideClaim(claimId, decision)
+                }
             )
         }
 
@@ -430,17 +479,39 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
             popEnterTransition = { tabEnter },
             popExitTransition = { tabExit }
         ) {
-            PlaceholderTabScreen(
-                title = "Messages",
-                description = "In-app finder/owner chat threads will appear here. For now, use the Contact button on any match card.",
-                selectedTab = "messages",
+            val uiState by viewModel.uiState.collectAsState()
+            MessagesScreen(
+                uiState = uiState,
                 onBack = { navController.popBackStack() },
+                onRefresh = { viewModel.loadConversations() },
+                onOpenConversation = { convId ->
+                    navController.navigate(Routes.chat(convId))
+                },
+                onSignInClick = {
+                    pendingRouteAfterAuth = null
+                    navController.navigate(Routes.AUTH)
+                },
                 onHome = { navigateToBottomTab(Routes.HOME) },
                 onExplore = { navController.navigate(Routes.BROWSE_ITEMS) },
                 onLostClick = { navigateWithSignInGate(Routes.SEARCH_LOST, "Please sign in to report a lost item") },
                 onFoundClick = { navigateWithSignInGate(Routes.REPORT_FOUND, "Please sign in to report an item") },
-                onMyItems = { navigateToBottomTab(Routes.MY_ITEMS) },
-                onMessages = {}
+                onMyItems = { navigateToBottomTab(Routes.MY_ITEMS) }
+            )
+        }
+
+        composable(
+            route = Routes.CHAT,
+            arguments = listOf(navArgument("convId") { type = NavType.IntType })
+        ) { backStackEntry ->
+            val convId = backStackEntry.arguments?.getInt("convId") ?: return@composable
+            val uiState by viewModel.uiState.collectAsState()
+            ChatScreen(
+                convId = convId,
+                uiState = uiState,
+                onBack = { navController.popBackStack() },
+                onLoadMessages = { silent -> viewModel.loadMessages(convId, silent = silent) },
+                onSendMessage = { body, onSent -> viewModel.sendMessage(convId, body, onSent) },
+                onClearActiveChat = { viewModel.clearActiveChat() }
             )
         }
     }
@@ -612,91 +683,22 @@ fun FindItApp(viewModel: FindItViewModel = viewModel()) {
     popupDetailItem?.let { item ->
         ItemDetailBottomSheet(
             item = item,
-            onDismiss = { popupDetailItem = null }
-        )
-    }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PlaceholderTabScreen(
-    title: String,
-    description: String,
-    selectedTab: String,
-    onBack: () -> Unit,
-    onHome: () -> Unit,
-    onExplore: () -> Unit,
-    onLostClick: () -> Unit,
-    onFoundClick: () -> Unit,
-    onMyItems: () -> Unit,
-    onMessages: () -> Unit
-) {
-    var showQuickActionSheet by remember { mutableStateOf(false) }
-
-    Scaffold(
-        containerColor = FindItColors.OffWhite,
-        topBar = {
-            TopAppBar(
-                title = { Text(title, fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = FindItColors.DeepNavy,
-                    titleContentColor = Color.White,
-                    navigationIconContentColor = Color.White
-                )
-            )
-        },
-        bottomBar = {
-            FindItBottomBar(
-                selectedTab = selectedTab,
-                onHome = onHome,
-                onExplore = onExplore,
-                onFabClick = { showQuickActionSheet = true },
-                onMyItems = onMyItems,
-                onMessages = onMessages
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = FindItColors.DeepNavy
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFF64748B),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-        }
-    }
-
-    if (showQuickActionSheet) {
-        QuickActionBottomSheet(
-            onDismiss = { showQuickActionSheet = false },
-            onLostClick = {
-                showQuickActionSheet = false
-                onLostClick()
+            onDismiss = { popupDetailItem = null },
+            allowDirectContact = appUiState.appSettings.allowDirectContact,
+            allowDirectChat = appUiState.appSettings.allowDirectChat,
+            onStartChat = {
+                popupDetailItem = null
+                viewModel.startConversation(item.id) { convId ->
+                    navController.navigate(Routes.chat(convId))
+                }
             },
-            onFoundClick = {
-                showQuickActionSheet = false
-                onFoundClick()
+            onClaimItem = { proof ->
+                popupDetailItem = null
+                viewModel.submitClaim(item.id, proof) { msg ->
+                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
         )
+    }
     }
 }
